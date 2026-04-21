@@ -83,7 +83,8 @@ services:
       - PEERS=${PEERS}
       - PEERDNS=10.2.0.100
       - INTERNAL_SUBNET=10.6.0.0
-      - ALLOWEDIPS=0.0.0.0/0,::/0   # full-tunnel by default
+      - ALLOWEDIPS=0.0.0.0/0,::/0   # full-tunnel
+      - PERSISTENTKEEPALIVE=25       # reconnect fast after 4G↔WiFi switch
       - LOG_CONFS=true
     volumes:
       - ./wireguard:/config
@@ -121,6 +122,32 @@ services:
         ipv4_address: 10.2.0.4
     healthcheck:
       test: ["CMD", "test", "-f", "/etc/openvpn/server.conf"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ── OpenVPN TCP — hotel/airport fallback (TCP 443, looks like HTTPS) ─────────────
+  # Shares the same PKI/certs as openvpn (UDP). Use the *-tcp.ovpn profiles.
+  openvpn-tcp:
+    image: kylemanna/openvpn:latest
+    container_name: openvpn-tcp
+    restart: unless-stopped
+    depends_on:
+      openvpn:
+        condition: service_healthy
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./openvpn:/etc/openvpn   # same volume = same PKI + certs
+    command: ovpn_run --config /etc/openvpn/server-tcp.conf
+    ports:
+      - "443:443/tcp"
+    networks:
+      wh_net:
+        ipv4_address: 10.2.0.5
+    healthcheck:
+      test: ["CMD", "test", "-f", "/etc/openvpn/server-tcp.conf"]
       interval: 30s
       timeout: 5s
       retries: 3

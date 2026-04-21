@@ -269,7 +269,8 @@ FIREWALL_RULES='{
   "inbound": [
     {"action":"ACCEPT","protocol":"TCP","ports":"22","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"ssh"},
     {"action":"ACCEPT","protocol":"UDP","ports":"'${WG_PORT}'","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"wireguard"},
-    {"action":"ACCEPT","protocol":"UDP","ports":"'${OVPN_PORT:-1194}'","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"openvpn"}
+    {"action":"ACCEPT","protocol":"UDP","ports":"'${OVPN_PORT:-1194}'","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"openvpn-udp"},
+    {"action":"ACCEPT","protocol":"TCP","ports":"443","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"openvpn-tcp-hotel"}
   ],
   "inbound_policy": "DROP",
   "outbound": [],

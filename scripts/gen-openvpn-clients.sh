@@ -38,41 +38,57 @@ echo "Generating OpenVPN profiles for ${TOTAL} clients..."
 echo ""
 
 for PEER in "${ALL_PEERS[@]}"; do
-  OUT_FILE="${CLIENTS_DIR}/${PEER}.ovpn"
+  UDP_FILE="${CLIENTS_DIR}/${PEER}-udp.ovpn"
+  TCP_FILE="${CLIENTS_DIR}/${PEER}-tcp.ovpn"
 
-  if [[ -f "$OUT_FILE" ]]; then
-    echo "  [skip]  ${PEER}.ovpn already exists"
+  # ── UDP profile (standard, fast) ─────────────────────────────────────────
+  if [[ -f "$UDP_FILE" ]]; then
+    echo "  [skip]  ${PEER}-udp.ovpn already exists"
     ((SKIPPED++)) || true
-    continue
+  else
+    echo -n "  [gen]   ${PEER}-udp.ovpn ... "
+
+    # Build cert (shared between UDP and TCP — only needed once per peer)
+    docker run --rm \
+      -v "${WIREHOLE_DIR}/openvpn:/etc/openvpn" \
+      -e EASYRSA_BATCH=1 \
+      kylemanna/openvpn \
+      easyrsa build-client-full "${PEER}" nopass 2>/dev/null
+
+    # Export inline profile
+    docker run --rm \
+      -v "${WIREHOLE_DIR}/openvpn:/etc/openvpn" \
+      kylemanna/openvpn \
+      ovpn_getclient "${PEER}" > "${UDP_FILE}"
+
+    echo "done"
+    ((GENERATED++)) || true
   fi
 
-  echo -n "  [gen]   ${PEER} ... "
-
-  # Step 1: Build client certificate (nopass = no per-cert passphrase)
-  docker run --rm \
-    -v "${WIREHOLE_DIR}/openvpn:/etc/openvpn" \
-    -e EASYRSA_BATCH=1 \
-    kylemanna/openvpn \
-    easyrsa build-client-full "${PEER}" nopass 2>/dev/null
-
-  # Step 2: Export inline .ovpn profile (cert + key embedded)
-  docker run --rm \
-    -v "${WIREHOLE_DIR}/openvpn:/etc/openvpn" \
-    kylemanna/openvpn \
-    ovpn_getclient "${PEER}" > "${OUT_FILE}"
-
-  echo "done"
-  ((GENERATED++)) || true
+  # ── TCP profile (hotel/airport fallback, port 443) ────────────────────────
+  if [[ -f "$TCP_FILE" ]]; then
+    echo "  [skip]  ${PEER}-tcp.ovpn already exists"
+  elif [[ -f "$UDP_FILE" ]]; then
+    echo -n "  [gen]   ${PEER}-tcp.ovpn (TCP 443) ... "
+    # Derive TCP profile from UDP: swap proto + port
+    sed \
+      -e 's/^proto udp$/proto tcp/' \
+      -e 's/^\(remote [^ ]*\) [0-9]*$/\1 443/' \
+      "$UDP_FILE" > "$TCP_FILE"
+    # Add TCP keepalive hint (prevents hotel captive portal timeouts)
+    echo 'keepalive 10 60' >> "$TCP_FILE"
+    echo "done"
+  fi
 done
 
 echo ""
-echo "OpenVPN profiles: ${GENERATED} generated, ${SKIPPED} already existed."
+echo "OpenVPN profiles: ${GENERATED} certs generated, ${SKIPPED} already existed."
 echo "Files saved to: ${CLIENTS_DIR}/"
 echo ""
 
-# Create a per-user zip bundle (one zip per user, containing their 4 profiles)
+# Create per-user zip bundles (4 UDP + 4 TCP = 8 files per user)
 if command -v zip &>/dev/null; then
-  echo "Creating per-user zip bundles..."
+  echo "Creating per-user zip bundles (UDP + TCP profiles)..."
   cd "$CLIENTS_DIR"
 
   declare -A USERS=(
@@ -94,18 +110,19 @@ if command -v zip &>/dev/null; then
   mkdir -p bundles
   for USER in "${!USERS[@]}"; do
     PREFIX="${USERS[$USER]}"
-    # Collect all 4 profiles for this user
-    FILES=( ${PREFIX}-laptop1.ovpn ${PREFIX}-laptop2.ovpn ${PREFIX}-phone1.ovpn ${PREFIX}-phone2.ovpn )
-    EXISTING=()
-    for F in "${FILES[@]}"; do
-      [[ -f "$F" ]] && EXISTING+=("$F")
+    FILES=()
+    for DEVICE in laptop1 laptop2 phone1 phone2; do
+      for PROTO in udp tcp; do
+        F="${PREFIX}-${DEVICE}-${PROTO}.ovpn"
+        [[ -f "$F" ]] && FILES+=("$F")
+      done
     done
-    if [[ ${#EXISTING[@]} -gt 0 ]]; then
-      zip -q "bundles/${USER}-openvpn.zip" "${EXISTING[@]}"
-      echo "  bundled: bundles/${USER}-openvpn.zip"
+    if [[ ${#FILES[@]} -gt 0 ]]; then
+      zip -q "bundles/${USER}-openvpn.zip" "${FILES[@]}"
+      echo "  bundled: bundles/${USER}-openvpn.zip (${#FILES[@]} profiles)"
     fi
   done
-  echo "Bundles ready in: ${CLIENTS_DIR}/bundles/"
+  echo "Bundles ready: ${CLIENTS_DIR}/bundles/"
 else
   echo "(zip not available — skipping bundle creation)"
 fi

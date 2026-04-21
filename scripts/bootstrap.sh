@@ -73,7 +73,8 @@ ufw default deny incoming
 ufw default allow outgoing
 ufw allow 22/tcp    comment 'SSH'
 ufw allow "${WG_PORT}/udp"   comment 'WireGuard'
-ufw allow "${OVPN_PORT}/udp" comment 'OpenVPN'
+ufw allow "${OVPN_PORT}/udp" comment 'OpenVPN UDP'
+ufw allow 443/tcp              comment 'OpenVPN TCP (hotel/airport)'
 # UFW needs to allow forwarding for VPN traffic
 sed -i 's/^DEFAULT_FORWARD_POLICY="DROP"/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
 
@@ -87,6 +88,7 @@ if ! grep -q "WIREHOLE MASQUERADE" "$UFW_BEFORE"; then
 :POSTROUTING ACCEPT [0:0]\n\
 -A POSTROUTING -s 10.6.0.0/24 -o ${PRIMARY_IF} -j MASQUERADE\n\
 -A POSTROUTING -s 10.7.0.0/24 -o ${PRIMARY_IF} -j MASQUERADE\n\
+-A POSTROUTING -s 10.8.0.0/24 -o ${PRIMARY_IF} -j MASQUERADE\n\
 COMMIT\n" "$UFW_BEFORE"
 fi
 
@@ -232,6 +234,25 @@ if [[ ! -f "${WIREHOLE_DIR}/openvpn/server.conf" ]]; then
   echo "OpenVPN PKI initialised"
 else
   echo "OpenVPN server.conf already exists — skipping PKI init"
+fi
+
+# Generate TCP server config (hotel/airport fallback on TCP 443)
+# Derived from server.conf — changes proto, port, and subnet only.
+TCP_CONF="${WIREHOLE_DIR}/openvpn/server-tcp.conf"
+if [[ ! -f "$TCP_CONF" ]]; then
+  echo "Generating TCP server config (port 443)..."
+  sed \
+    -e 's/^proto udp.*/proto tcp/' \
+    -e 's/^port [0-9]*/port 443/' \
+    -e 's/10\.7\.0\.0 255\.255\.255\.0/10.8.0.0 255.255.255.0/' \
+    "${WIREHOLE_DIR}/openvpn/server.conf" > "$TCP_CONF"
+  # TCP-specific tuning
+  echo 'tcp-nodelay' >> "$TCP_CONF"
+  echo 'sndbuf 0'    >> "$TCP_CONF"
+  echo 'rcvbuf 0'    >> "$TCP_CONF"
+  echo "TCP config generated: ${TCP_CONF}"
+else
+  echo "server-tcp.conf already exists — skipping"
 fi
 
 # Generate all 52 client profiles
