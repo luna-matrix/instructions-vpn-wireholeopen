@@ -25,7 +25,8 @@ apt-get upgrade -y -qq
 apt-get install -y -qq \
   curl wget git jq ufw \
   ca-certificates gnupg lsb-release \
-  openssl bcrypt
+  openssl bcrypt \
+  fail2ban unattended-upgrades apt-listchanges
 
 # ── 2. Install Docker (official repo) ────────────────────────────────────────
 echo "--- Installing Docker ---"
@@ -90,7 +91,92 @@ ufw --force enable
 echo "UFW status:"
 ufw status verbose
 
-# ── 5. Seed AdGuard config ───────────────────────────────────────────────────
+# ── 5. Server hardening ───────────────────────────────────────────────────────
+echo "--- Hardening SSH ---"
+SSH_CONF="/etc/ssh/sshd_config"
+
+# Disable password authentication (key-only)
+sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' "$SSH_CONF"
+sed -i 's/^#*ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' "$SSH_CONF"
+sed -i 's/^#*PermitRootLogin.*/PermitRootLogin prohibit-password/' "$SSH_CONF"
+
+# Reduce MaxAuthTries and session limits
+grep -qxF 'MaxAuthTries 3' "$SSH_CONF" || echo 'MaxAuthTries 3' >> "$SSH_CONF"
+grep -qxF 'LoginGraceTime 30' "$SSH_CONF" || echo 'LoginGraceTime 30' >> "$SSH_CONF"
+grep -qxF 'ClientAliveInterval 300' "$SSH_CONF" || echo 'ClientAliveInterval 300' >> "$SSH_CONF"
+grep -qxF 'ClientAliveCountMax 2' "$SSH_CONF" || echo 'ClientAliveCountMax 2' >> "$SSH_CONF"
+
+systemctl restart sshd
+echo "SSH hardened (key-only auth, MaxAuthTries=3)"
+
+echo "--- Configuring fail2ban ---"
+cat > /etc/fail2ban/jail.local <<'FAIL2BAN'
+[DEFAULT]
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled  = true
+port     = ssh
+backend  = systemd
+maxretry = 3
+bantime  = 24h
+FAIL2BAN
+
+systemctl enable --now fail2ban
+echo "fail2ban enabled (SSH: 3 retries → 24h ban)"
+
+echo "--- Enabling unattended security upgrades ---"
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'AUTOUPGRADE'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+AUTOUPGRADE
+
+cat > /etc/apt/apt.conf.d/50unattended-upgrades <<'SECUPGRADE'
+Unattended-Upgrade::Allowed-Origins {
+    "${distro_id}:${distro_codename}-security";
+};
+Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "false";
+SECUPGRADE
+echo "Unattended security upgrades configured"
+
+echo "--- Applying sysctl network hardening ---"
+cat > /etc/sysctl.d/99-wirehole-harden.conf <<'SYSCTL'
+# ── Network hardening ─────────────────────────────────────────────────────────
+# SYN flood protection
+net.ipv4.tcp_syncookies = 1
+
+# Ignore ICMP redirects (prevent MITM)
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+
+# Disable IP source routing
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+
+# Log suspicious packets (martians)
+net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
+
+# Ignore broadcast pings (Smurf attack)
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+
+# Ignore bogus ICMP error responses
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+
+# Reverse path filtering
+net.ipv4.conf.default.rp_filter = 1
+SYSCTL
+
+sysctl --system > /dev/null
+echo "sysctl hardening applied"
+
 echo "--- Seeding AdGuard Home config ---"
 mkdir -p "${WIREHOLE_DIR}/adguard/opt-adguard-conf"
 
