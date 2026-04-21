@@ -1,0 +1,131 @@
+server:
+  http:
+    address: 0.0.0.0:3000
+  https:
+    address: 0.0.0.0:443
+    certificates:
+    enabled: false
+
+users:
+  - name: ADGUARD_USER_PLACEHOLDER
+    password: ADGUARD_PASSWORD_HASH_PLACEHOLDER
+
+dns:
+  bind_hosts:
+    - 0.0.0.0
+  port: 53
+  
+  # Upstream DNS — Unbound (recursive / forwarding)
+  upstream_dns:
+    - 10.2.0.200
+  upstream_dns_file: ""
+  bootstrap_dns:
+    - 9.9.9.9
+    - 149.112.112.112
+  
+  all_servers: false
+  fastest_addr: false
+  fastest_timeout: 1s
+  
+  allowed_clients: []
+  disallowed_clients: []
+  blocked_hosts:
+    - version.bind
+    - id.server
+    - hostname.bind
+  
+  trusted_proxies:
+    - 127.0.0.0/8
+    - ::1/128
+  
+  cache_size: 4194304
+  cache_ttl_min: 0
+  cache_ttl_max: 0
+  cache_optimistic: true
+  
+  bogus_nxdomain: []
+  aaaa_disabled: false
+  enable_dnssec: true
+  
+  edns_client_subnet:
+    custom_ip: ""
+    enabled: false
+    use_custom: false
+
+  max_goroutines: 300
+  handle_ddr: true
+  ipset: []
+  ipset_file: ""
+
+  filtering_enabled: true
+  filters_update_interval: 24
+  
+  # Blocklist subscriptions
+  filters:
+    - enabled: true
+      id: 1
+      name: AdGuard DNS filter
+      url: https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt
+    - enabled: true
+      id: 2
+      name: AdAway Default Blocklist
+      url: https://adaway.org/hosts.txt
+    - enabled: true
+      id: 3
+      name: Steven Black Hosts (ads + malware)
+      url: https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+    - enabled: true
+      id: 4
+      name: OISD Big
+      url: https://big.oisd.nl/domainswild
+    - enabled: false
+      id: 5
+      name: HaGeZi's Pro Blocklist
+      url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt
+
+  whitelist_filters: []
+  user_rules: []
+
+  safe_browsing_enabled: false
+  safe_browsing_cache_size: 1048576
+  safe_search:
+    enabled: false
+    bing: true
+    duckduckgo: true
+    ecosia: true
+    google: true
+    pixabay: true
+    yandex: true
+    youtube: false
+  safe_search_cache_size: 1048576
+  
+  parental_enabled: false
+  parental_cache_size: 1048576
+  
+  rewrites: []
+  
+  blocked_services:
+    schedule:
+      time_zone: Asia/Jakarta
+    ids: []
+  
+  local_ptr_upstreams: []
+  use_private_ptr_resolvers: true
+  resolve_clients: true
+
+log:
+  enabled: true
+  file: ""
+  max_backups: 0
+  max_size: 100
+  max_age: 3
+  compress: false
+  local_time: false
+  verbose: false
+
+os:
+  group: ""
+  user: ""
+  rlimit_nofile: 0
+
+schema_version: 28

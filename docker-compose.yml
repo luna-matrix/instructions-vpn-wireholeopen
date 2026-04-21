@@ -1,0 +1,117 @@
+version: "3.8"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# wirehole — WireGuard + AdGuard Home + Unbound
+# Private network: 10.2.0.0/24
+#   Unbound  → 10.2.0.200
+#   AdGuard  → 10.2.0.100
+#   WireGuard → 10.2.0.3
+# ─────────────────────────────────────────────────────────────────────────────
+
+networks:
+  wh_net:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.2.0.0/24
+
+volumes:
+  adguard_work:
+  adguard_conf:
+
+services:
+
+  # ── Unbound — recursive / forwarding DNS resolver ──────────────────────────
+  unbound:
+    image: mvance/unbound:latest
+    container_name: unbound
+    restart: unless-stopped
+    hostname: unbound
+    volumes:
+      - ./unbound:/opt/unbound/etc/unbound/
+    networks:
+      wh_net:
+        ipv4_address: 10.2.0.200
+    healthcheck:
+      test: ["CMD", "drill", "-p", "5335", "google.com", "@127.0.0.1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  # ── AdGuard Home — DNS-level ad / tracker blocker ──────────────────────────
+  adguard:
+    image: adguard/adguardhome:latest
+    container_name: adguard
+    restart: unless-stopped
+    hostname: adguard
+    depends_on:
+      unbound:
+        condition: service_healthy
+    volumes:
+      - ./adguard/opt-adguard-conf:/opt/adguardhome/conf
+      - adguard_work:/opt/adguardhome/work
+    networks:
+      wh_net:
+        ipv4_address: 10.2.0.100
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # ── WireGuard VPN ──────────────────────────────────────────────────────────
+  wireguard:
+    image: linuxserver/wireguard:latest
+    container_name: wireguard
+    restart: unless-stopped
+    depends_on:
+      adguard:
+        condition: service_healthy
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-Asia/Jakarta}
+      - SERVERURL=${SERVERURL:-auto}
+      - SERVERPORT=${WG_PORT:-51820}
+      - PEERS=${PEERS}
+      - PEERDNS=10.2.0.100
+      - INTERNAL_SUBNET=10.6.0.0
+      - ALLOWEDIPS=0.0.0.0/0,::/0   # full-tunnel by default
+      - LOG_CONFS=true
+    volumes:
+      - ./wireguard:/config
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "${WG_PORT:-51820}:${WG_PORT:-51820}/udp"
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    networks:
+      wh_net:
+        ipv4_address: 10.2.0.3
+    healthcheck:
+      test: ["CMD", "wg", "show"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── Watchtower — optional auto-updater (set WATCHTOWER=true in .env) ───────
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: watchtower
+    restart: unless-stopped
+    profiles:
+      - autoupdate
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_INCLUDE_STOPPED=false
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *   # 4 AM daily
+      - TZ=${TZ:-Asia/Jakarta}
