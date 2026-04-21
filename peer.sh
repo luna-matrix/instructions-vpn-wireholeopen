@@ -49,14 +49,20 @@ usage() {
   echo ""
   echo "Usage: ./peer.sh <command> [peername]"
   echo ""
-  echo "Commands:"
-  echo "  add <name>       Generate a new WireGuard peer"
-  echo "  remove <name>    Remove a peer (requires container restart)"
-  echo "  list             List all active peers"
-  echo "  qr <name>        Print QR code for a peer"
-  echo "  get <name>       Download peer .conf file to current directory"
+  echo "WireGuard commands:"
+  echo "  add <name>         Generate a new WireGuard peer"
+  echo "  remove <name>      Remove a peer (requires container restart)"
+  echo "  list               List all active WireGuard peers"
+  echo "  qr <name>          Print QR code for a WireGuard peer"
+  echo "  get <name>         Download WireGuard peer .conf file"
   echo ""
-  echo "Peer naming convention: <username>-<device>"
+  echo "OpenVPN commands:"
+  echo "  ovpn-add <name>    Generate a new OpenVPN client certificate + .ovpn"
+  echo "  ovpn-remove <name> Revoke an OpenVPN client certificate"
+  echo "  ovpn-get <name>    Download OpenVPN .ovpn profile"
+  echo "  ovpn-list          List all OpenVPN client profiles"
+  echo ""
+  echo "Naming convention: <username>-<device>"
   echo "  Examples: ton-laptop1, jenny-phone1, palm-laptop2"
   echo ""
 }
@@ -185,15 +191,124 @@ cmd_get() {
   fi
 }
 
+# ── OpenVPN commands ───────────────────────────────────────────────────────────────────
+OVPN_DIR="${WIREHOLE_DIR:-/opt/wirehole}/openvpn"
+OVPN_CLIENTS_DIR="${OVPN_DIR}/clients"
+
+cmd_ovpn_add() {
+  local PEER_NAME="$1"
+  [[ -z "$PEER_NAME" ]] && error "Peer name required. Usage: ./peer.sh ovpn-add <name>"
+  [[ "$PEER_NAME" =~ [^a-zA-Z0-9_-] ]] && error "Peer name must only contain letters, numbers, hyphens, underscores"
+
+  info "Generating OpenVPN client: ${PEER_NAME}"
+
+  remote_exec "
+    set -e
+    mkdir -p ${OVPN_DIR}/clients
+
+    if [[ -f ${OVPN_DIR}/clients/${PEER_NAME}.ovpn ]]; then
+      echo 'Client ${PEER_NAME} already exists.'
+      exit 0
+    fi
+
+    # Build cert
+    docker run --rm \
+      -v ${OVPN_DIR}:/etc/openvpn \
+      -e EASYRSA_BATCH=1 \
+      kylemanna/openvpn \
+      easyrsa build-client-full '${PEER_NAME}' nopass
+
+    # Export .ovpn
+    docker run --rm \
+      -v ${OVPN_DIR}:/etc/openvpn \
+      kylemanna/openvpn \
+      ovpn_getclient '${PEER_NAME}' > ${OVPN_DIR}/clients/${PEER_NAME}.ovpn
+
+    echo ''
+    echo 'Profile saved: ${OVPN_DIR}/clients/${PEER_NAME}.ovpn'
+  "
+
+  success "OpenVPN client '${PEER_NAME}' created."
+  echo "  Download with: ./peer.sh ovpn-get ${PEER_NAME}"
+}
+
+cmd_ovpn_remove() {
+  local PEER_NAME="$1"
+  [[ -z "$PEER_NAME" ]] && error "Peer name required. Usage: ./peer.sh ovpn-remove <name>"
+
+  echo -e "${YELLOW}WARNING: Revoking OpenVPN cert for '${PEER_NAME}'.${RESET}"
+  read -rp "Continue? [y/N] " confirm
+  [[ "$confirm" != "y" && "$confirm" != "Y" ]] && { echo "Cancelled."; exit 0; }
+
+  info "Revoking OpenVPN client: ${PEER_NAME}"
+
+  remote_exec "
+    set -e
+    # Revoke cert and update CRL
+    docker run --rm \
+      -v ${OVPN_DIR}:/etc/openvpn \
+      -e EASYRSA_BATCH=1 \
+      kylemanna/openvpn \
+      easyrsa revoke '${PEER_NAME}'
+
+    docker run --rm \
+      -v ${OVPN_DIR}:/etc/openvpn \
+      -e EASYRSA_BATCH=1 \
+      kylemanna/openvpn \
+      easyrsa gen-crl
+
+    # Remove .ovpn file
+    rm -f ${OVPN_DIR}/clients/${PEER_NAME}.ovpn
+
+    # Restart OpenVPN to pick up updated CRL
+    docker restart openvpn
+
+    echo 'Client ${PEER_NAME} revoked.'
+  "
+
+  success "OpenVPN client '${PEER_NAME}' revoked and disconnected."
+}
+
+cmd_ovpn_list() {
+  info "OpenVPN client profiles on server:"
+  remote_exec "
+    ls ${OVPN_DIR}/clients/*.ovpn 2>/dev/null \
+      | xargs -I{} basename {} .ovpn \
+      | sed 's/^/  /' \
+      | sort \
+    || echo '  (no profiles found)'
+  "
+}
+
+cmd_ovpn_get() {
+  local PEER_NAME="$1"
+  [[ -z "$PEER_NAME" ]] && error "Peer name required. Usage: ./peer.sh ovpn-get <name>"
+
+  if [[ "$ON_SERVER" == true ]]; then
+    OVPN_FILE="${OVPN_DIR}/clients/${PEER_NAME}.ovpn"
+    [[ -f "$OVPN_FILE" ]] || error "Profile not found: $OVPN_FILE"
+    cat "$OVPN_FILE"
+  else
+    info "Downloading OpenVPN profile: ${PEER_NAME}"
+    SRC="root@${SERVER_IP}:${OVPN_DIR}/clients/${PEER_NAME}.ovpn"
+    scp $SSH_OPTS "$SRC" "./${PEER_NAME}.ovpn"
+    success "Saved to ./${PEER_NAME}.ovpn"
+  fi
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 COMMAND="${1:-}"
 PEER_NAME="${2:-}"
 
 case "$COMMAND" in
-  add)    cmd_add    "$PEER_NAME" ;;
-  remove) cmd_remove "$PEER_NAME" ;;
-  list)   cmd_list ;;
-  qr)     cmd_qr     "$PEER_NAME" ;;
-  get)    cmd_get    "$PEER_NAME" ;;
-  *)      usage ;;
+  add)         cmd_add         "$PEER_NAME" ;;
+  remove)      cmd_remove      "$PEER_NAME" ;;
+  list)        cmd_list ;;
+  qr)          cmd_qr          "$PEER_NAME" ;;
+  get)         cmd_get         "$PEER_NAME" ;;
+  ovpn-add)    cmd_ovpn_add    "$PEER_NAME" ;;
+  ovpn-remove) cmd_ovpn_remove "$PEER_NAME" ;;
+  ovpn-get)    cmd_ovpn_get    "$PEER_NAME" ;;
+  ovpn-list)   cmd_ovpn_list ;;
+  *)           usage ;;
 esac

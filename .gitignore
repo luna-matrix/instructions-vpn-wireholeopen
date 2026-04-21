@@ -2,7 +2,10 @@
 wireguard/
 adguard/opt-adguard-conf/
 adguard/opt-adguard-work/
+openvpn/clients/
+openvpn/pki/
 *.bak
 
 # WireGuard peer configs (generated on server)
 wireguard-configs/
+ovpn-configs/

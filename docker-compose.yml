@@ -1,11 +1,12 @@
 version: "3.8"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# wirehole — WireGuard + AdGuard Home + Unbound
+# wirehole — WireGuard + OpenVPN + AdGuard Home + Unbound
 # Private network: 10.2.0.0/24
-#   Unbound  → 10.2.0.200
-#   AdGuard  → 10.2.0.100
+#   Unbound   → 10.2.0.200
+#   AdGuard   → 10.2.0.100
 #   WireGuard → 10.2.0.3
+#   OpenVPN   → 10.2.0.4
 # ─────────────────────────────────────────────────────────────────────────────
 
 networks:
@@ -100,6 +101,30 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+  # ── OpenVPN — legacy/compatibility VPN (UDP 1194) ──────────────────────────
+  openvpn:
+    image: kylemanna/openvpn:latest
+    container_name: openvpn
+    restart: unless-stopped
+    depends_on:
+      adguard:
+        condition: service_healthy
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./openvpn:/etc/openvpn
+    ports:
+      - "${OVPN_PORT:-1194}:${OVPN_PORT:-1194}/udp"
+    networks:
+      wh_net:
+        ipv4_address: 10.2.0.4
+    healthcheck:
+      test: ["CMD", "test", "-f", "/etc/openvpn/server.conf"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # ── Watchtower — optional auto-updater (set WATCHTOWER=true in .env) ───────
   watchtower:

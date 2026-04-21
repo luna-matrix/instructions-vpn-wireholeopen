@@ -65,7 +65,7 @@ done
 
 # ─────────────────────────────────────────────────────────────────────────────
 banner "wirehole — VPN Deployment Script"
-echo "  Stack:   WireGuard + AdGuard Home + Unbound"
+echo "  Stack:   WireGuard + OpenVPN + AdGuard Home + Unbound"
 echo "  Target:  Linode ${LINODE_PLAN} in ${LINODE_REGION}"
 echo "  Peers:   $(echo "$PEERS" | tr ',' '\n' | wc -l | tr -d ' ') configured"
 echo ""
@@ -268,7 +268,8 @@ banner "Step 7: Configuring Linode Cloud Firewall"
 FIREWALL_RULES='{
   "inbound": [
     {"action":"ACCEPT","protocol":"TCP","ports":"22","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"ssh"},
-    {"action":"ACCEPT","protocol":"UDP","ports":"'${WG_PORT}'","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"wireguard"}
+    {"action":"ACCEPT","protocol":"UDP","ports":"'${WG_PORT}'","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"wireguard"},
+    {"action":"ACCEPT","protocol":"UDP","ports":"'${OVPN_PORT:-1194}'","addresses":{"ipv4":["0.0.0.0/0"],"ipv6":["::/0"]},"label":"openvpn"}
   ],
   "inbound_policy": "DROP",
   "outbound": [],
@@ -334,18 +335,23 @@ ssh $SSH_OPTS root@"${LINODE_IP}" \
 # ── Done ──────────────────────────────────────────────────────────────────────
 banner "Deployment Complete"
 echo ""
-echo "  Server IP    : ${LINODE_IP}"
-echo "  SSH           : ssh -i ${SSH_KEY_PATH} root@${LINODE_IP}"
-echo "  AdGuard UI    : http://10.2.0.100:3000  (connect via WireGuard first)"
-echo "  WireGuard port: ${WG_PORT}/udp"
+echo "  Server IP     : ${LINODE_IP}"
+echo "  SSH            : ssh -i ${SSH_KEY_PATH} root@${LINODE_IP}"
+echo "  AdGuard UI     : http://10.2.0.100:3000  (connect via WireGuard/OpenVPN first)"
+echo "  WireGuard port : ${WG_PORT}/udp"
+echo "  OpenVPN port   : ${OVPN_PORT:-1194}/udp"
 echo ""
-echo "  To add peers later:"
-echo "    ./peer.sh add <username>-laptop3"
+echo "  Client management:"
+echo "    WireGuard — ./peer.sh add <name>       # new WireGuard peer"
+echo "    OpenVPN   — ./peer.sh ovpn-add <name>  # new OpenVPN client"
+echo "    OpenVPN   — ./peer.sh ovpn-get <name>  # download .ovpn file"
 echo ""
-echo "  Peer config files are on the server at:"
-echo "    /opt/wirehole/wireguard/peer_<name>/"
+echo "  Config files on server:"
+echo "    WireGuard : /opt/wirehole/wireguard/peer_<name>/"
+echo "    OpenVPN   : /opt/wirehole/openvpn/clients/<name>.ovpn"
 echo ""
-echo "  To copy all configs to your local machine:"
+echo "  Bulk download all configs:"
 echo "    rsync -az -e 'ssh -i ${SSH_KEY_PATH}' root@${LINODE_IP}:/opt/wirehole/wireguard/ ./wireguard-configs/"
+echo "    rsync -az -e 'ssh -i ${SSH_KEY_PATH}' root@${LINODE_IP}:/opt/wirehole/openvpn/clients/ ./ovpn-configs/"
 echo ""
 success "Enjoy your private VPN! 🔐"

@@ -64,18 +64,20 @@ grep -qxF 'net.ipv6.conf.all.forwarding=1' /etc/sysctl.conf || echo 'net.ipv6.co
 
 # ── 4. UFW firewall ───────────────────────────────────────────────────────────
 echo "--- Configuring UFW firewall ---"
-# Load .env to get WG_PORT
+# Load .env to get WG_PORT and OVPN_PORT
 WG_PORT="$(grep '^WG_PORT=' "${WIREHOLE_DIR}/.env" 2>/dev/null | cut -d= -f2 || echo 51820)"
+OVPN_PORT="$(grep '^OVPN_PORT=' "${WIREHOLE_DIR}/.env" 2>/dev/null | cut -d= -f2 || echo 1194)"
 
 ufw --force reset
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow 22/tcp    comment 'SSH'
-ufw allow "${WG_PORT}/udp" comment 'WireGuard'
+ufw allow "${WG_PORT}/udp"   comment 'WireGuard'
+ufw allow "${OVPN_PORT}/udp" comment 'OpenVPN'
 # UFW needs to allow forwarding for VPN traffic
 sed -i 's/^DEFAULT_FORWARD_POLICY="DROP"/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
 
-# Add NAT masquerade rule for VPN traffic
+# Add NAT masquerade rule for WireGuard (10.6.0.0) and OpenVPN (10.7.0.0) traffic
 PRIMARY_IF=$(ip route | grep '^default' | awk '{print $5}' | head -1)
 UFW_BEFORE="/etc/ufw/before.rules"
 if ! grep -q "WIREHOLE MASQUERADE" "$UFW_BEFORE"; then
@@ -84,6 +86,7 @@ if ! grep -q "WIREHOLE MASQUERADE" "$UFW_BEFORE"; then
 *nat\n\
 :POSTROUTING ACCEPT [0:0]\n\
 -A POSTROUTING -s 10.6.0.0/24 -o ${PRIMARY_IF} -j MASQUERADE\n\
+-A POSTROUTING -s 10.7.0.0/24 -o ${PRIMARY_IF} -j MASQUERADE\n\
 COMMIT\n" "$UFW_BEFORE"
 fi
 
@@ -193,12 +196,54 @@ else
   echo "AdGuard config already exists — skipping seed"
 fi
 
-# ── 6. Fix permissions ────────────────────────────────────────────────────────
+# ── 8. OpenVPN PKI initialisation ────────────────────────────────────────────
+echo "--- Initialising OpenVPN PKI ---"
+mkdir -p "${WIREHOLE_DIR}/openvpn"
+
+SERVER_URL="$(grep '^SERVERURL=' "${WIREHOLE_DIR}/.env" | cut -d= -f2)"
+
+if [[ ! -f "${WIREHOLE_DIR}/openvpn/server.conf" ]]; then
+  # Detect public IP if SERVERURL is still 'auto'
+  if [[ "$SERVER_URL" == "auto" ]] || [[ -z "$SERVER_URL" ]]; then
+    SERVER_URL="$(curl -s https://api.ipify.org || curl -s https://ifconfig.me)"
+    echo "Auto-detected public IP: ${SERVER_URL}"
+  fi
+
+  echo "Generating PKI (this takes ~30 seconds)..."
+
+  # 1. Generate server config
+  docker run --rm \
+    -v "${WIREHOLE_DIR}/openvpn:/etc/openvpn" \
+    kylemanna/openvpn \
+    ovpn_genconfig \
+      -u "udp://${SERVER_URL}:${OVPN_PORT}" \
+      -n 10.2.0.100 \
+      -s 10.7.0.0/24 \
+      -d
+
+  # 2. Initialise PKI (non-interactive)
+  docker run --rm \
+    -v "${WIREHOLE_DIR}/openvpn:/etc/openvpn" \
+    -e EASYRSA_BATCH=1 \
+    -e EASYRSA_REQ_CN="wirehole-ca" \
+    kylemanna/openvpn \
+    ovpn_initpki nopass
+
+  echo "OpenVPN PKI initialised"
+else
+  echo "OpenVPN server.conf already exists — skipping PKI init"
+fi
+
+# Generate all 52 client profiles
+echo "--- Generating OpenVPN client profiles ---"
+bash "${WIREHOLE_DIR}/scripts/gen-openvpn-clients.sh"
+
+# ── 9. Fix permissions ────────────────────────────────────────────────────────
 echo "--- Setting permissions ---"
 mkdir -p "${WIREHOLE_DIR}/wireguard"
 chown -R 1000:1000 "${WIREHOLE_DIR}/wireguard" "${WIREHOLE_DIR}/adguard"
 
-# ── 7. Start the stack ───────────────────────────────────────────────────────
+# ── 10. Start the stack ───────────────────────────────────────────────────────
 echo "--- Starting wirehole stack ---"
 cd "$WIREHOLE_DIR"
 docker compose pull --quiet
