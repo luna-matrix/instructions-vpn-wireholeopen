@@ -28,6 +28,7 @@ ALL_PEERS=(
   tt2-laptop1 tt2-laptop2 tt2-phone1 tt2-phone2
   supatcha-laptop1 supatcha-laptop2 supatcha-phone1 supatcha-phone2
   palm-laptop1 palm-laptop2 palm-phone1 palm-phone2
+  spare-laptop1 spare-laptop2 spare-phone1 spare-phone2
 )
 
 TOTAL=${#ALL_PEERS[@]}
@@ -105,6 +106,7 @@ if command -v zip &>/dev/null; then
     [tt2]="tt2"
     [supatcha]="supatcha"
     [palm]="palm"
+    [spare]="spare"
   )
 
   mkdir -p bundles

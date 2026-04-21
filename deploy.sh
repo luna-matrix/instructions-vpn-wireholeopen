@@ -47,7 +47,8 @@ tari-laptop1,tari-laptop2,tari-phone1,tari-phone2,\
 tt1-laptop1,tt1-laptop2,tt1-phone1,tt1-phone2,\
 tt2-laptop1,tt2-laptop2,tt2-phone1,tt2-phone2,\
 supatcha-laptop1,supatcha-laptop2,supatcha-phone1,supatcha-phone2,\
-palm-laptop1,palm-laptop2,palm-phone1,palm-phone2"
+palm-laptop1,palm-laptop2,palm-phone1,palm-phone2,\
+spare-laptop1,spare-laptop2,spare-phone1,spare-phone2"
 
 PEERS="${PEERS:-$DEFAULT_PEERS}"
 

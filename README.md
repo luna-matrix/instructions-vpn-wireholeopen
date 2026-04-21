@@ -64,7 +64,22 @@ Your device
 
 ## 2. What you get
 
-- **52 pre-configured VPN profiles** — 13 users × 4 devices each (laptop1, laptop2, phone1, phone2)
+- **56 pre-configured VPN profiles** — 14 users × 4 devices each (laptop1, laptop2, phone1, phone2)
+| User | Devices |
+|---|---|
+| Ton | laptop1, laptop2, phone1, phone2 |
+| Jenny | laptop1, laptop2, phone1, phone2 |
+| Tsany | laptop1, laptop2, phone1, phone2 |
+| Ale | laptop1, laptop2, phone1, phone2 |
+| Akmal | laptop1, laptop2, phone1, phone2 |
+| Sharon | laptop1, laptop2, phone1, phone2 |
+| Eric | laptop1, laptop2, phone1, phone2 |
+| Tari | laptop1, laptop2, phone1, phone2 |
+| Tt1 | laptop1, laptop2, phone1, phone2 |
+| Tt2 | laptop1, laptop2, phone1, phone2 |
+| Supatcha | laptop1, laptop2, phone1, phone2 |
+| Palm | laptop1, laptop2, phone1, phone2 |
+| Spare *(rename as needed)* | laptop1, laptop2, phone1, phone2 |
 - **3 VPN modes** per user per device:
   - WireGuard (fastest, best for phones switching networks)
   - OpenVPN UDP (good compatibility, slightly slower)
