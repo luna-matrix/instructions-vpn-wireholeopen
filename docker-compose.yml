@@ -121,7 +121,7 @@ services:
       wh_net:
         ipv4_address: 10.2.0.4
     healthcheck:
-      test: ["CMD", "test", "-f", "/etc/openvpn/server.conf"]
+      test: ["CMD", "test", "-f", "/etc/openvpn/openvpn.conf"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -140,14 +140,14 @@ services:
       - NET_ADMIN
     volumes:
       - ./openvpn:/etc/openvpn   # same volume = same PKI + certs
-    command: ovpn_run --config /etc/openvpn/server-tcp.conf
+    command: ovpn_run --config /etc/openvpn/openvpn-tcp.conf
     ports:
       - "443:443/tcp"
     networks:
       wh_net:
         ipv4_address: 10.2.0.5
     healthcheck:
-      test: ["CMD", "test", "-f", "/etc/openvpn/server-tcp.conf"]
+      test: ["CMD", "test", "-f", "/etc/openvpn/openvpn-tcp.conf"]
       interval: 30s
       timeout: 5s
       retries: 3

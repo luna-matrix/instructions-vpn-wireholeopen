@@ -25,7 +25,7 @@ apt-get upgrade -y -qq
 apt-get install -y -qq \
   curl wget git jq ufw \
   ca-certificates gnupg lsb-release \
-  openssl bcrypt \
+  openssl \
   fail2ban unattended-upgrades apt-listchanges
 
 # ── 2. Install Docker (official repo) ────────────────────────────────────────
@@ -204,7 +204,7 @@ mkdir -p "${WIREHOLE_DIR}/openvpn"
 
 SERVER_URL="$(grep '^SERVERURL=' "${WIREHOLE_DIR}/.env" | cut -d= -f2)"
 
-if [[ ! -f "${WIREHOLE_DIR}/openvpn/server.conf" ]]; then
+if [[ ! -f "${WIREHOLE_DIR}/openvpn/openvpn.conf" ]]; then
   # Detect public IP if SERVERURL is still 'auto'
   if [[ "$SERVER_URL" == "auto" ]] || [[ -z "$SERVER_URL" ]]; then
     SERVER_URL="$(curl -s https://api.ipify.org || curl -s https://ifconfig.me)"
@@ -233,26 +233,26 @@ if [[ ! -f "${WIREHOLE_DIR}/openvpn/server.conf" ]]; then
 
   echo "OpenVPN PKI initialised"
 else
-  echo "OpenVPN server.conf already exists — skipping PKI init"
+  echo "OpenVPN openvpn.conf already exists — skipping PKI init"
 fi
 
 # Generate TCP server config (hotel/airport fallback on TCP 443)
-# Derived from server.conf — changes proto, port, and subnet only.
-TCP_CONF="${WIREHOLE_DIR}/openvpn/server-tcp.conf"
+# Derived from openvpn.conf — changes proto, port, and subnet only.
+TCP_CONF="${WIREHOLE_DIR}/openvpn/openvpn-tcp.conf"
 if [[ ! -f "$TCP_CONF" ]]; then
   echo "Generating TCP server config (port 443)..."
   sed \
     -e 's/^proto udp.*/proto tcp/' \
     -e 's/^port [0-9]*/port 443/' \
     -e 's/10\.7\.0\.0 255\.255\.255\.0/10.8.0.0 255.255.255.0/' \
-    "${WIREHOLE_DIR}/openvpn/server.conf" > "$TCP_CONF"
+    "${WIREHOLE_DIR}/openvpn/openvpn.conf" > "$TCP_CONF"
   # TCP-specific tuning
   echo 'tcp-nodelay' >> "$TCP_CONF"
   echo 'sndbuf 0'    >> "$TCP_CONF"
   echo 'rcvbuf 0'    >> "$TCP_CONF"
   echo "TCP config generated: ${TCP_CONF}"
 else
-  echo "server-tcp.conf already exists — skipping"
+  echo "openvpn-tcp.conf already exists — skipping"
 fi
 
 # Generate all 52 client profiles
@@ -263,6 +263,18 @@ bash "${WIREHOLE_DIR}/scripts/gen-openvpn-clients.sh"
 echo "--- Setting permissions ---"
 mkdir -p "${WIREHOLE_DIR}/wireguard"
 chown -R 1000:1000 "${WIREHOLE_DIR}/wireguard" "${WIREHOLE_DIR}/adguard"
+
+# Setup Unbound root.hints to avoid startup crashes if they don't exist
+UNBOUND_DIR="${WIREHOLE_DIR}/unbound"
+if [[ ! -f "${UNBOUND_DIR}/root.hints" ]]; then
+  echo "Downloading root.hints for Unbound..."
+  curl -sS -o "${UNBOUND_DIR}/root.hints" https://www.internic.net/domain/named.cache || true
+fi
+if [[ ! -f "${UNBOUND_DIR}/root.key" ]]; then
+  echo "Generating Unbound root.key..."
+  docker run --rm -v "${UNBOUND_DIR}:/opt/unbound/etc/unbound" mvance/unbound:latest unbound-anchor -a /opt/unbound/etc/unbound/root.key || true
+fi
+chown -R 1000:1000 "$UNBOUND_DIR"
 
 # ── 10. Start the stack ───────────────────────────────────────────────────────
 echo "--- Starting wirehole stack ---"

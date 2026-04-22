@@ -51,6 +51,8 @@ palm-laptop1,palm-laptop2,palm-phone1,palm-phone2,\
 spare-laptop1,spare-laptop2,spare-phone1,spare-phone2"
 
 PEERS="${PEERS:-$DEFAULT_PEERS}"
+# LSIO Wireguard only accepts alphanumeric for peer names
+PEERS="${PEERS//-/}"
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
 LINODE_TOKEN=""
